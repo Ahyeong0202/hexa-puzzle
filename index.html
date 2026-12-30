@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>블록 퍼즐</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div id="pos" hidden></div>
+  <div id="goal" role="progressbar" aria-label="목표">
+    <div id="fill"></div>
+    <span id="goalText">0/0</span>
+  </div>
+</header>
+<main><canvas id="cv"></canvas></main>
+<footer id="test">
+  <label>판 <select id="level"></select></label>
+  <button id="again">처음부터</button>
+  <span id="info"></span>
+</footer>
+<div id="card" hidden>
+  <div class="card">
+    <h1 id="cardTitle"></h1>
+    <div id="cardText"></div>
+    <button id="cardMain" class="main"></button>
+    <button id="cardSub"></button>
+  </div>
+</div>
+<div id="err" hidden></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
