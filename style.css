@@ -27,6 +27,10 @@ footer select, footer button { font: inherit; font-size: 16px; padding: 5px 10px
 .card { width: min(300px, 82vw); padding: 26px 22px; border-radius: 20px; background: #fff; text-align: center; }
 .card h1 { font-size: 30px; margin-bottom: 8px; }
 #cardText { word-break: keep-all; margin-bottom: 18px; color: #5a6a72; line-height: 1.5; }
+#pid { display: block; width: 100%; margin: 14px 0 0; padding: 12px; font: inherit; font-size: 18px; text-align: center;
+       border: 2px solid #9fb0b8; border-radius: 12px; background: #fff; color: #2d3a40; user-select: text; -webkit-user-select: text; }
+#pid:focus { outline: 0; border-color: #d99a00; }
+#note { color: #a22; }
 #cardText p + p { margin-top: 8px; }
 #cardText ul { text-align: left; padding-left: 20px; }
 #cardText li + li { margin-top: 6px; }

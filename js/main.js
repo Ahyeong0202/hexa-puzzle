@@ -1,9 +1,10 @@
 // 화면(view)과 규칙(rules), 참가자 진행(session)을 잇는다.
-// 참가자:  ?p=코드       정해진 순서로 판마다 한 번씩. 창을 닫아도 그 자리에서 이어진다
+// 참가자:  주소 그대로(아이디 입력) 또는 ?p=아이디(미리 채움). 정해진 순서로 판마다 한 번씩. 창을 닫아도 그 자리에서 이어진다
 // 시험용:  ?level=N_105  판 하나를 골라 두기. &seed=123 손패 고정, &test=0 아래 줄 숨김. 기록하지 않는다
 import { BOARDS } from "./boards.js";
 import { PARTICIPANTS } from "./participants.js";
-import { Game, replay } from "./rules.js";
+import { practiceGame } from "./practice.js";
+import { replay } from "./rules.js";
 import { Session } from "./session.js";
 import { View } from "./view.js";
 
@@ -70,15 +71,20 @@ function card(title, html, main, sub = "") {
 function open(name, seed, moves = []) {
   const level = BOARDS.find((b) => b.name === name);
   if (!level) throw new Error(`없는 판입니다: ${name}`);
+  show(replay(level, seed, moves.map(([k, slot, cell]) => ({ k, slot, cell })), { gameQueue: true }),
+       moves.length ? moves[moves.length - 1][3] : 0);
+}
+
+function show(g, t = 0) {
   run++;
   pumping = false;
-  game = replay(level, seed, moves.map(([k, slot, cell]) => ({ k, slot, cell })));
+  game = g;
   // 이미 판에 반영된 이동은 다시 보여 주지 않는다
   while (game.current?.type === "move") game.advance();
   game.onPlacement = onPlacement;
-  clock = performance.now() - (moves.length ? moves[moves.length - 1][3] : 0);
+  clock = performance.now() - t;
   showScore();
-  view.load(level, game.board.st);
+  view.load(game.level, game.board.st);
   view.setHand(game.hand);
   view.enabled = true;
   window.__puzzle = { game, view };                 // 시험용
@@ -89,12 +95,49 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const resultText = () => (game.status === "clear" ? ["클리어!", "목표를 채웠습니다"] : ["실패", "놓을 칸이 없습니다"]);
 
 // ── 참가자 ──
-async function participant(code) {
-  const info = PARTICIPANTS[code];
-  if (!info) throw new Error("링크가 올바르지 않습니다. 받은 링크를 그대로 열어 주세요.");
-  const s = new Session(code, info);
+/** 테스터 아이디를 받고 그 사람의 진행을 불러온다. 링크에 아이디가 있으면 미리 채워 둔다 */
+async function signIn() {
+  let id = params.get("p") ?? "", note = "";
+  while (true) {
+    const p = card("퍼즐 맞추기", `<p>받은 테스터 아이디를 입력해 주세요.</p>
+      <input id="pid" aria-label="테스터 아이디" placeholder="테스터 아이디" maxlength="20" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+      <p id="note" role="alert"></p>`, "시작하기");
+    $("pid").value = id;
+    $("note").textContent = note;
+    $("pid").onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) $("cardMain").click(); };
+    await p;
+    id = $("pid").value.trim().toLowerCase();
+    $("pid").blur();
+    if (!Object.hasOwn(PARTICIPANTS, id)) { note = id ? "없는 아이디입니다. 다시 확인해 주세요." : "아이디를 입력해 주세요."; continue; }
+    card("잠시만 기다려 주세요", "<p>기록을 확인하고 있습니다.</p>", "");
+    const s = new Session(id, PARTICIPANTS[id]);
+    try { await s.restore(); } catch (e) { console.error(e); note = "기록 서버에 연결하지 못했습니다. 인터넷을 확인하고 다시 눌러 주세요."; continue; }
+    // 새로고침하거나 주소를 저장해도 같은 아이디로 이어지게
+    const u = new URL(location.href);
+    u.searchParams.set("p", id);
+    history.replaceState(null, "", u);
+    $("card").hidden = true;
+    return s;
+  }
+}
+
+/** 짧은 연습 판. 목표를 채울 때까지 다시 한다. 둔 수는 기록하지 않고, 걸린 시간과 횟수만 돌려준다 */
+async function practice() {
+  const t0 = performance.now();
+  $("pos").textContent = "연습 · 노란 스택을 노란 스택 옆에 놓으세요";
+  for (let tries = 1; ; tries++) {
+    const ended = new Promise((r) => { onEnd = r; });
+    show(practiceGame());
+    await ended;
+    await wait(500);
+    if (game.status === "clear") return { tries, placements: game.placements.length, t: Math.round(performance.now() - t0) };
+    await card("다시 해 볼까요?", "<p>빈 칸이 없어지면 실패입니다. 같은 색 옆에 놓아 보세요.</p>", "다시 하기");
+  }
+}
+
+async function participant() {
   $("goal").hidden = true;
-  await s.restore();
+  const s = await signIn();
   window.__session = s;
   if (s.finished) return goodbye(s);
   s.log("session", { ua: /iPhone|iPad/.test(navigator.userAgent) ? "ios" : /Android/.test(navigator.userAgent) ? "android" : "other",
@@ -108,18 +151,16 @@ async function participant(code) {
     s.save = () => {};
     card("다른 창에서 열렸습니다", "<p>이 창은 닫아 주세요.</p>", "");
   });
-  document.addEventListener("visibilitychange", () => { if (game && !game.status) s.log(document.hidden ? "hide" : "show", { t: elapsed() }); });
-  onPlacement = (rec) => s.placed({ ...rec, hand: rec.newColors ? game.actions.at(-1) : undefined });
-
-  const first = s.state.done === 0 && !s.state.moves.length;
-  await card(first ? "퍼즐 맞추기" : "이어서 하기",
-    first ? `<ul><li>아래 스택을 끌어 빈 칸에 놓습니다.</li><li>맨 위 색이 같은 이웃끼리 모입니다.</li>
-             <li>같은 색이 10장 이상 모이면 사라집니다. 위쪽 목표를 채우면 클리어입니다.</li>
-             <li>빈 칸이 없어지면 실패입니다.</li><li>판마다 한 번만 합니다. 모두 ${s.total}판입니다.</li></ul>`
-          : `<p>${s.total}판 중 ${s.state.done}판을 마쳤습니다.</p>`,
-    first ? "시작하기" : "이어서 하기");
   $("goal").hidden = false;
   $("pos").hidden = false;
+  let practiced;
+  if (s.state.done === 0 && !s.state.moves.length) {
+    practiced = await practice();
+    await card("연습 끝!", `<ul><li>같은 색 10장이 모이면 사라집니다.</li><li>위쪽 목표를 채우면 클리어, 빈 칸이 없어지면 실패입니다.</li>
+                 <li>판마다 한 번만 합니다. 모두 ${s.total}판입니다.</li></ul>`, "1번째 판 시작");
+  } else await card("이어서 하기", `<p>${s.total}판 중 ${s.state.done}판을 마쳤습니다.</p>`, "이어서 하기");
+  document.addEventListener("visibilitychange", () => { if (!game.status) s.log(document.hidden ? "hide" : "show", { t: elapsed() }); });
+  onPlacement = (rec) => s.placed({ ...rec, hand: rec.newColors ? game.actions.at(-1) : undefined });
 
   while (!s.finished) {
     const { level, seed } = s.current, moves = s.state.moves;
@@ -127,14 +168,15 @@ async function participant(code) {
     const ended = new Promise((r) => { onEnd = r; });
     open(level, seed, moves);
     s.log(moves.length ? "resume" : "start", { seed, moves: moves.length, board: moves.length ? undefined : game.boardStart,
-                                               hand: moves.length ? undefined : game.actions[0] });
+                                               hand: moves.length ? undefined : game.actions[0], practice: practiced });
+    practiced = undefined;
     await ended;
     s.ended({ result: game.status, score: game.score, goal: game.goal, placements: game.placements.length, t: elapsed(),
-              seed, actionLog: game.actionLog(), finalBoard: game.board.snapshot() });
+              seed, gameQueue: true, actionLog: game.actionLog(), finalBoard: game.board.snapshot() });
     await wait(600);
     if (s.finished) break;
     const [title, text] = resultText();
-    await card(title, `<p>${text}</p><p>${s.state.done} / ${s.total}판 완료. 쉬었다 해도 됩니다. 같은 링크로 다시 열면 이어집니다.</p>`, "다음 판");
+    await card(title, `<p>${text}</p><p>${s.state.done} / ${s.total}판 완료. 쉬었다 해도 됩니다. 같은 아이디로 다시 들어오면 이어집니다.</p>`, "다음 판");
   }
   await goodbye(s);
 }
@@ -182,7 +224,7 @@ try {
   if (params.has("level")) tester();
   else {
     $("test").hidden = true;
-    await participant(params.get("p") ?? "");
+    await participant();
   }
 } catch (e) {
   $("err").textContent = e.message;

@@ -30,7 +30,9 @@ function buildNeighbors(cols, rows, idxs) {
 
 /** fast.FastBoard */
 export class Board {
-  constructor(cols, rows, cells, trace = null) {
+  /** gameQueue: 게임과 같은 재검사(모으는 동안 비워진 칸에 놓은 스택을 한 번 더 검사). false = 시뮬레이터와 같음 */
+  constructor(cols, rows, cells, trace = null, gameQueue = false) {
+    this.gameQueue = gameQueue;
     this.idx = cells.map((c) => c[0]);
     this.nb = buildNeighbors(cols, rows, this.idx);
     this.st = cells.map((c) => c[1].slice());
@@ -88,7 +90,7 @@ export class Board {
       }
     }
     for (let k = order.length - 1; k > 0; k--) this._transfer(order[k], parent.get(order[k]), moves);
-    return [moves, order.filter((h) => tl[h] > 0)];
+    return [moves, this.gameQueue ? order : order.filter((h) => tl[h] > 0)];
   }
 
   _commitFull(full) {
@@ -108,7 +110,7 @@ export class Board {
    * move는 이미 판에 반영된 상태, remove는 다음 step()에서 반영된다.
    */
   step() {
-    if (this.pf) { this.q.push(...this.pf); this.pf = null; }
+    if (this.pf) { this.q.push(...this.pf.filter((c) => this.tl[c] > 0)); this.pf = null; }
     if (this.pfull) { const f = this.pfull; this.pfull = null; this._commitFull(f); }
     while (this.q.length) {
       const [moves, fu] = this._hybrid02(this.q.shift());
@@ -189,12 +191,12 @@ export class Dealer {
  * placements의 (k, slot, cell)만 있으면 replay()로 같은 판을 그대로 되살릴 수 있다(연쇄 중 놓기 포함).
  */
 export class Game {
-  constructor(level, seed, { trace = null, onPlacement = null } = {}) {
+  constructor(level, seed, { trace = null, onPlacement = null, gameQueue = false } = {}) {
     this.level = level;
     this.seed = String(seed);
     this.trace = trace;
     this.onPlacement = onPlacement;
-    this.board = new Board(level.cols, level.rows, level.cells, trace);
+    this.board = new Board(level.cols, level.rows, level.cells, trace, gameQueue);
     this.boardStart = this.board.snapshot();
     this.dealer = new Dealer(level, new PyRandom(seed));
     this.status = null;       // null | "clear" | "fail"
